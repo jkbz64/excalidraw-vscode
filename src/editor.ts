@@ -311,19 +311,26 @@ export class ExcalidrawEditor {
         : undefined;
 
     const onDidExternalChange = this.document.onDidExternalChange(
-      async () => {
-        logDebug("onDidExternalChange -> rebuilding webview");
-        // Brute-force refresh on external file updates.
-        this.webview.html = await this.buildHtmlForWebview({
-          content: Array.from(this.document.content),
+      async (newContent) => {
+        logDebug(`onDidExternalChange -> update-scene bytes=${newContent.byteLength}`);
+        const delivered = await this.webview.postMessage({
+          type: "update-scene",
+          content: Array.from(newContent),
           contentType: this.document.contentType,
-          library: await this.loadLibrary(libraryUri),
-          viewModeEnabled: this.isViewOnly() || undefined,
-          theme: this.getTheme(),
-          imageParams: this.getImageParams(),
-          langCode: this.getLanguage(),
-          name: this.extractName(this.document.uri),
         });
+        if (!delivered) {
+          logDebug("update-scene undelivered, fallback to webview rebuild");
+          this.webview.html = await this.buildHtmlForWebview({
+            content: Array.from(this.document.content),
+            contentType: this.document.contentType,
+            library: await this.loadLibrary(libraryUri),
+            viewModeEnabled: this.isViewOnly() || undefined,
+            theme: this.getTheme(),
+            imageParams: this.getImageParams(),
+            langCode: this.getLanguage(),
+            name: this.extractName(this.document.uri),
+          });
+        }
       }
     );
 

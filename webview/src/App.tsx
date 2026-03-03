@@ -88,6 +88,7 @@ export default function App(props: {
   const [excalidrawAPI, setExcalidrawAPI] = useState<ExcalidrawImperativeAPI>();
   const libraryItemsRef = useRef(props.libraryItems);
   const isApplyingExternalUpdateRef = useRef(false);
+  const suppressOnChangeUntilRef = useRef(0);
   const { theme, setThemeConfig } = useTheme(props.theme);
   const [imageParams, setImageParams] = useState(props.imageParams);
   const [langCode, setLangCode] = useState(props.langCode);
@@ -152,16 +153,21 @@ export default function App(props: {
                     null,
                     null
                   );
+            if (!Array.isArray(data?.elements)) {
+              throw new Error("Invalid external scene payload");
+            }
             isApplyingExternalUpdateRef.current = true;
-            excalidrawAPI?.resetScene({
-              elements: data.elements || [],
-              appState: data.appState,
-              collaborators: new Map(),
-              files: data.files || {},
+            suppressOnChangeUntilRef.current = Date.now() + 1500;
+            if (data.files) {
+              excalidrawAPI?.addFiles(Object.values(data.files));
+            }
+            excalidrawAPI?.updateScene({
+              elements: data.elements,
+              appState: data.appState || {},
             });
             setTimeout(() => {
               isApplyingExternalUpdateRef.current = false;
-            }, 0);
+            }, 300);
             break;
           }
         }
@@ -200,7 +206,8 @@ export default function App(props: {
         }}
         libraryReturnUrl={"vscode://pomdtr.excalidraw-editor/importLib"}
         onChange={(elements, appState, files) =>
-          isApplyingExternalUpdateRef.current
+          isApplyingExternalUpdateRef.current ||
+          Date.now() < suppressOnChangeUntilRef.current
             ? undefined
             : props.onChange(
                 elements,
