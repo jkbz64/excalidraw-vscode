@@ -87,6 +87,7 @@ export default function App(props: {
 }) {
   const [excalidrawAPI, setExcalidrawAPI] = useState<ExcalidrawImperativeAPI>();
   const libraryItemsRef = useRef(props.libraryItems);
+  const isApplyingExternalUpdateRef = useRef(false);
   const { theme, setThemeConfig } = useTheme(props.theme);
   const [imageParams, setImageParams] = useState(props.imageParams);
   const [langCode, setLangCode] = useState(props.langCode);
@@ -140,24 +141,27 @@ export default function App(props: {
             break;
           }
           case "update-scene": {
-            const blob = new Blob(
-              [
-                message.contentType === "image/png"
-                  ? new Uint8Array(message.content)
-                  : new TextDecoder().decode(new Uint8Array(message.content)),
-              ],
-              { type: message.contentType }
-            );
-            const data = await loadFromBlob(blob, null, null);
-            excalidrawAPI?.updateScene({
-              elements: data.elements,
+            const bytes = new Uint8Array(message.content);
+            const data =
+              message.contentType === "application/json"
+                ? JSON.parse(new TextDecoder().decode(bytes))
+                : await loadFromBlob(
+                    new Blob([bytes], {
+                      type: message.contentType,
+                    }),
+                    null,
+                    null
+                  );
+            isApplyingExternalUpdateRef.current = true;
+            excalidrawAPI?.resetScene({
+              elements: data.elements || [],
               appState: data.appState,
+              collaborators: new Map(),
+              files: data.files || {},
             });
-            if (data.files) {
-              excalidrawAPI?.addFiles(
-                Object.values(data.files)
-              );
-            }
+            setTimeout(() => {
+              isApplyingExternalUpdateRef.current = false;
+            }, 0);
             break;
           }
         }
@@ -196,11 +200,13 @@ export default function App(props: {
         }}
         libraryReturnUrl={"vscode://pomdtr.excalidraw-editor/importLib"}
         onChange={(elements, appState, files) =>
-          props.onChange(
-            elements,
-            { ...appState, ...imageParams, exportEmbedScene: true },
-            files
-          )
+          isApplyingExternalUpdateRef.current
+            ? undefined
+            : props.onChange(
+                elements,
+                { ...appState, ...imageParams, exportEmbedScene: true },
+                files
+              )
         }
         onLinkOpen={(element, event) => {
           vscode.postMessage({
