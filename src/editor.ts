@@ -5,7 +5,6 @@ import { Base64 } from "js-base64";
 import { ExcalidrawDocument } from "./document";
 import { languageMap } from "./lang";
 import { showEditor } from "./commands";
-import { logDebug } from "./log";
 
 export class ExcalidrawEditorProvider
   implements vscode.CustomEditorProvider<ExcalidrawDocument>
@@ -257,9 +256,6 @@ export class ExcalidrawEditor {
     );
 
     const canUseFileWatcher = this.document.uri.scheme === "file";
-    logDebug(
-      `setupWebview uri=${this.document.uri.toString()} scheme=${this.document.uri.scheme} canUseFileWatcher=${canUseFileWatcher}`
-    );
     const fileWatcher = canUseFileWatcher
       ? vscode.workspace.createFileSystemWatcher(
           new vscode.RelativePattern(
@@ -270,30 +266,15 @@ export class ExcalidrawEditor {
       : undefined;
 
     const onDidFileChange = fileWatcher?.onDidChange(async () => {
-      logDebug("watcher onDidChange");
-      try {
-        await this.document.handleExternalChange("watcher");
-      } catch (e) {
-        logDebug(`watcher onDidChange error: ${String(e)}`);
-      }
+      await this.document.handleExternalChange("watcher");
     });
 
     const onDidFileCreate = fileWatcher?.onDidCreate(async () => {
-      logDebug("watcher onDidCreate");
-      try {
-        await this.document.handleExternalChange("watcher");
-      } catch (e) {
-        logDebug(`watcher onDidCreate error: ${String(e)}`);
-      }
+      await this.document.handleExternalChange("watcher");
     });
 
     const onDidFileDelete = fileWatcher?.onDidDelete(async () => {
-      logDebug("watcher onDidDelete");
-      try {
-        await this.document.handleExternalChange("watcher");
-      } catch (e) {
-        logDebug(`watcher onDidDelete error: ${String(e)}`);
-      }
+      await this.document.handleExternalChange("watcher");
     });
 
     // SSH remote sessions can occasionally miss native file events.
@@ -301,25 +282,18 @@ export class ExcalidrawEditor {
     const externalChangePoller =
       this.document.uri.scheme !== "untitled"
         ? setInterval(async () => {
-            logDebug("poller tick");
-            try {
-              await this.document.handleExternalChange("poller");
-            } catch (e) {
-              logDebug(`poller error: ${String(e)}`);
-            }
+            await this.document.handleExternalChange("poller");
           }, 2000)
         : undefined;
 
     const onDidExternalChange = this.document.onDidExternalChange(
       async (newContent) => {
-        logDebug(`onDidExternalChange -> update-scene bytes=${newContent.byteLength}`);
         const delivered = await this.webview.postMessage({
           type: "update-scene",
           content: Array.from(newContent),
           contentType: this.document.contentType,
         });
         if (!delivered) {
-          logDebug("update-scene undelivered, fallback to webview rebuild");
           this.webview.html = await this.buildHtmlForWebview({
             content: Array.from(this.document.content),
             contentType: this.document.contentType,
@@ -359,7 +333,6 @@ export class ExcalidrawEditor {
       if (externalChangePoller) {
         clearInterval(externalChangePoller);
       }
-      logDebug("dispose editor resources");
       onDidExternalChange.dispose();
     });
   }

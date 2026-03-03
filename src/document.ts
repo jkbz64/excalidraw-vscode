@@ -1,6 +1,5 @@
 import * as vscode from "vscode";
 import * as path from "path";
-import { logDebug } from "./log";
 
 export class ExcalidrawDocument implements vscode.CustomDocument {
   uri: vscode.Uri;
@@ -58,7 +57,6 @@ export class ExcalidrawDocument implements vscode.CustomDocument {
     this._isSaving = true;
     await this.saveAs(this.uri);
     await this.updateObservedStat();
-    logDebug(`save() completed uri=${this.uri.toString()}`);
     // Delay clearing the flag to avoid racing with the file watcher
     setTimeout(() => { this._isSaving = false; }, 500);
   }
@@ -66,7 +64,6 @@ export class ExcalidrawDocument implements vscode.CustomDocument {
   async update(content: Uint8Array) {
     this._isSaving = true;
     this.content = content;
-    logDebug(`update() in-memory content updated bytes=${content.byteLength}`);
     this._onDidContentChange.fire();
     setTimeout(() => { this._isSaving = false; }, 500);
   }
@@ -74,7 +71,6 @@ export class ExcalidrawDocument implements vscode.CustomDocument {
   async handleExternalChange(source: "watcher" | "poller" = "poller") {
     if (this._isHandlingExternalChange) {
       this._pendingExternalChangeCheck = true;
-      logDebug(`handleExternalChange queued: source=${source}`);
       return;
     }
     this._isHandlingExternalChange = true;
@@ -84,29 +80,23 @@ export class ExcalidrawDocument implements vscode.CustomDocument {
         const stat = await this.readStat();
         const statChanged = this.hasStatChanged(stat);
         if (!statChanged && source !== "watcher") {
-          logDebug("handleExternalChange no-op: stat unchanged");
           continue;
         }
 
         let newContent: Uint8Array;
-      try {
-        newContent = await vscode.workspace.fs.readFile(this.uri);
-      } catch (e) {
+        try {
+          newContent = await vscode.workspace.fs.readFile(this.uri);
+        } catch (e) {
           // Some remote file systems save atomically via delete+create.
           // During that short window the file can be unreadable.
-          logDebug(`handleExternalChange read failed: ${String(e)}`);
           continue;
-      }
-      if (uint8ArrayEquals(newContent, this.content)) {
-        this.updateObservedStatFrom(stat);
-        logDebug("handleExternalChange no-op: content unchanged");
-        continue;
-      }
+        }
+        if (uint8ArrayEquals(newContent, this.content)) {
+          this.updateObservedStatFrom(stat);
+          continue;
+        }
         this.content = newContent;
         this.updateObservedStatFrom(stat);
-        logDebug(
-          `handleExternalChange changed: newBytes=${newContent.byteLength}`
-        );
         this._onDidExternalChange.fire(newContent);
       } while (this._pendingExternalChangeCheck);
     } finally {
@@ -139,9 +129,7 @@ export class ExcalidrawDocument implements vscode.CustomDocument {
     try {
       const stat = await this.readStat();
       this.updateObservedStatFrom(stat);
-    } catch (e) {
-      logDebug(`updateObservedStat failed: ${String(e)}`);
-    }
+    } catch (e) {}
   }
 
   private readonly _onDidDispose = new vscode.EventEmitter<void>();
