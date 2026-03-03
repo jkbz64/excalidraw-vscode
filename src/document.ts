@@ -12,10 +12,6 @@ export class ExcalidrawDocument implements vscode.CustomDocument {
   public onDidExternalChange = this._onDidExternalChange.event;
 
   private _isSaving = false;
-  private _isHandlingExternalChange = false;
-  private _pendingExternalChangeCheck = false;
-  private _lastObservedMtime: number | undefined;
-  private _lastObservedSize: number | undefined;
 
   public readonly contentType;
 
@@ -56,7 +52,6 @@ export class ExcalidrawDocument implements vscode.CustomDocument {
   async save() {
     this._isSaving = true;
     await this.saveAs(this.uri);
-    await this.updateObservedStat();
     // Delay clearing the flag to avoid racing with the file watcher
     setTimeout(() => { this._isSaving = false; }, 500);
   }
@@ -68,68 +63,27 @@ export class ExcalidrawDocument implements vscode.CustomDocument {
     setTimeout(() => { this._isSaving = false; }, 500);
   }
 
-  async handleExternalChange(source: "watcher" | "poller" = "poller") {
-    if (this._isHandlingExternalChange) {
-      this._pendingExternalChangeCheck = true;
+  async handleExternalChange() {
+    if (this._isSaving) {
       return;
     }
-    this._isHandlingExternalChange = true;
+    let newContent: Uint8Array;
     try {
-      do {
-        this._pendingExternalChangeCheck = false;
-        const stat = await this.readStat();
-        const statChanged = this.hasStatChanged(stat);
-        if (!statChanged && source !== "watcher") {
-          continue;
-        }
-
-        let newContent: Uint8Array;
-        try {
-          newContent = await vscode.workspace.fs.readFile(this.uri);
-        } catch (e) {
-          // Some remote file systems save atomically via delete+create.
-          // During that short window the file can be unreadable.
-          continue;
-        }
-        if (uint8ArrayEquals(newContent, this.content)) {
-          this.updateObservedStatFrom(stat);
-          continue;
-        }
-        this.content = newContent;
-        this.updateObservedStatFrom(stat);
-        this._onDidExternalChange.fire(newContent);
-      } while (this._pendingExternalChangeCheck);
-    } finally {
-      this._isHandlingExternalChange = false;
+      newContent = await vscode.workspace.fs.readFile(this.uri);
+    } catch (e) {
+      // Some remote file systems save atomically via delete+create.
+      // During that short window the file can be unreadable.
+      return;
     }
+    if (uint8ArrayEquals(newContent, this.content)) {
+      return;
+    }
+    this.content = newContent;
+    this._onDidExternalChange.fire(newContent);
   }
 
   async saveAs(destination: vscode.Uri) {
     return vscode.workspace.fs.writeFile(destination, this.content);
-  }
-
-  private async readStat() {
-    const stat = await vscode.workspace.fs.stat(this.uri);
-    return { mtime: stat.mtime, size: stat.size };
-  }
-
-  private hasStatChanged(stat: { mtime: number; size: number }) {
-    return (
-      this._lastObservedMtime !== stat.mtime ||
-      this._lastObservedSize !== stat.size
-    );
-  }
-
-  private updateObservedStatFrom(stat: { mtime: number; size: number }) {
-    this._lastObservedMtime = stat.mtime;
-    this._lastObservedSize = stat.size;
-  }
-
-  private async updateObservedStat() {
-    try {
-      const stat = await this.readStat();
-      this.updateObservedStatFrom(stat);
-    } catch (e) {}
   }
 
   private readonly _onDidDispose = new vscode.EventEmitter<void>();

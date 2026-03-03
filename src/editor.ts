@@ -255,56 +255,32 @@ export class ExcalidrawEditor {
       }
     );
 
-    const canUseFileWatcher = this.document.uri.scheme === "file";
-    const fileWatcher = canUseFileWatcher
-      ? vscode.workspace.createFileSystemWatcher(
-          new vscode.RelativePattern(
-            vscode.Uri.joinPath(this.document.uri, ".."),
-            path.posix.basename(this.document.uri.path)
-          )
-        )
-      : undefined;
+    const fileWatcher = vscode.workspace.createFileSystemWatcher(
+      new vscode.RelativePattern(
+        vscode.Uri.joinPath(this.document.uri, ".."),
+        path.basename(this.document.uri.fsPath)
+      )
+    );
 
-    const onDidFileChange = fileWatcher?.onDidChange(async () => {
-      await this.document.handleExternalChange("watcher");
+    const onDidFileChange = fileWatcher.onDidChange(async () => {
+      await this.document.handleExternalChange();
     });
 
-    const onDidFileCreate = fileWatcher?.onDidCreate(async () => {
-      await this.document.handleExternalChange("watcher");
+    const onDidFileCreate = fileWatcher.onDidCreate(async () => {
+      await this.document.handleExternalChange();
     });
 
-    const onDidFileDelete = fileWatcher?.onDidDelete(async () => {
-      await this.document.handleExternalChange("watcher");
+    const onDidFileDelete = fileWatcher.onDidDelete(async () => {
+      await this.document.handleExternalChange();
     });
-
-    // SSH remote sessions can occasionally miss native file events.
-    // Poll as a fallback so external edits are still reflected.
-    const externalChangePoller =
-      this.document.uri.scheme !== "untitled"
-        ? setInterval(async () => {
-            await this.document.handleExternalChange("poller");
-          }, 2000)
-        : undefined;
 
     const onDidExternalChange = this.document.onDidExternalChange(
-      async (newContent) => {
-        const delivered = await this.webview.postMessage({
+      (newContent) => {
+        this.webview.postMessage({
           type: "update-scene",
           content: Array.from(newContent),
           contentType: this.document.contentType,
         });
-        if (!delivered) {
-          this.webview.html = await this.buildHtmlForWebview({
-            content: Array.from(this.document.content),
-            contentType: this.document.contentType,
-            library: await this.loadLibrary(libraryUri),
-            viewModeEnabled: this.isViewOnly() || undefined,
-            theme: this.getTheme(),
-            imageParams: this.getImageParams(),
-            langCode: this.getLanguage(),
-            name: this.extractName(this.document.uri),
-          });
-        }
       }
     );
 
@@ -326,13 +302,10 @@ export class ExcalidrawEditor {
       onDidChangeLibraryConfiguration.dispose();
       onDidChangeLibrary.dispose();
       onDidChangeEmbedConfiguration.dispose();
-      fileWatcher?.dispose();
-      onDidFileChange?.dispose();
-      onDidFileCreate?.dispose();
-      onDidFileDelete?.dispose();
-      if (externalChangePoller) {
-        clearInterval(externalChangePoller);
-      }
+      fileWatcher.dispose();
+      onDidFileChange.dispose();
+      onDidFileCreate.dispose();
+      onDidFileDelete.dispose();
       onDidExternalChange.dispose();
     });
   }

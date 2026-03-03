@@ -87,8 +87,6 @@ export default function App(props: {
 }) {
   const [excalidrawAPI, setExcalidrawAPI] = useState<ExcalidrawImperativeAPI>();
   const libraryItemsRef = useRef(props.libraryItems);
-  const isApplyingExternalUpdateRef = useRef(false);
-  const suppressOnChangeUntilRef = useRef(0);
   const { theme, setThemeConfig } = useTheme(props.theme);
   const [imageParams, setImageParams] = useState(props.imageParams);
   const [langCode, setLangCode] = useState(props.langCode);
@@ -142,32 +140,24 @@ export default function App(props: {
             break;
           }
           case "update-scene": {
-            const bytes = new Uint8Array(message.content);
-            const data =
-              message.contentType === "application/json"
-                ? JSON.parse(new TextDecoder().decode(bytes))
-                : await loadFromBlob(
-                    new Blob([bytes], {
-                      type: message.contentType,
-                    }),
-                    null,
-                    null
-                  );
-            if (!Array.isArray(data?.elements)) {
-              throw new Error("Invalid external scene payload");
-            }
-            isApplyingExternalUpdateRef.current = true;
-            suppressOnChangeUntilRef.current = Date.now() + 1500;
-            if (data.files) {
-              excalidrawAPI?.addFiles(Object.values(data.files));
-            }
+            const blob = new Blob(
+              [
+                message.contentType === "image/png"
+                  ? new Uint8Array(message.content)
+                  : new TextDecoder().decode(new Uint8Array(message.content)),
+              ],
+              { type: message.contentType }
+            );
+            const data = await loadFromBlob(blob, null, null);
             excalidrawAPI?.updateScene({
               elements: data.elements,
-              appState: data.appState || {},
+              appState: data.appState,
             });
-            setTimeout(() => {
-              isApplyingExternalUpdateRef.current = false;
-            }, 300);
+            if (data.files) {
+              excalidrawAPI?.addFiles(
+                Object.values(data.files)
+              );
+            }
             break;
           }
         }
@@ -206,14 +196,11 @@ export default function App(props: {
         }}
         libraryReturnUrl={"vscode://pomdtr.excalidraw-editor/importLib"}
         onChange={(elements, appState, files) =>
-          isApplyingExternalUpdateRef.current ||
-          Date.now() < suppressOnChangeUntilRef.current
-            ? undefined
-            : props.onChange(
-                elements,
-                { ...appState, ...imageParams, exportEmbedScene: true },
-                files
-              )
+          props.onChange(
+            elements,
+            { ...appState, ...imageParams, exportEmbedScene: true },
+            files
+          )
         }
         onLinkOpen={(element, event) => {
           vscode.postMessage({
