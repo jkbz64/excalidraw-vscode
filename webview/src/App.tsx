@@ -151,7 +151,6 @@ export default function App(props: {
             const data = await loadFromBlob(blob, null, null);
             excalidrawAPI?.updateScene({
               elements: data.elements,
-              appState: data.appState,
             });
             if (data.files) {
               excalidrawAPI?.addFiles(
